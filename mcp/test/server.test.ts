@@ -38,12 +38,38 @@ describe("MCP task tools", () => {
     const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Claim me", description: "Run once" }));
     executeTool(manager, "move_task", { id: created.id, status: "todo" });
 
-    const claimed = resultData<{ id: string; status: string; claimedBy: string; leaseExpiresAt: string }>(
+    const claimed = resultData<{ id: string; status: string; claimedBy: string; leaseExpiresAt: string; lastRun: { id: string; status: string } }>(
       executeTool(manager, "claim_task", { id: created.id, workerId: "worker-1", leaseSeconds: 60 }),
     );
 
-    expect(claimed).toMatchObject({ id: created.id, status: "in progress", claimedBy: "worker-1" });
+    expect(claimed).toMatchObject({ id: created.id, status: "in progress", claimedBy: "worker-1", lastRun: { status: "running" } });
     expect(claimed.leaseExpiresAt).toMatch(/T/);
+  });
+
+  it("moves a task to ready when its run passes", () => {
+    setup();
+    const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Pass me", description: "Finish successfully" }));
+    executeTool(manager, "move_task", { id: created.id, status: "todo" });
+    const claimed = resultData<{ lastRun: { id: string } }>(executeTool(manager, "claim_task", { id: created.id, workerId: "worker-1", leaseSeconds: 60 }));
+
+    const finished = resultData<{ id: string; status: string; lastRun: { status: string; workerId: string } }>(
+      executeTool(manager, "finish_task_run", { runId: claimed.lastRun.id, status: "passed" }),
+    );
+
+    expect(finished).toMatchObject({ id: created.id, status: "ready", lastRun: { status: "passed", workerId: "worker-1" } });
+  });
+
+  it("returns a failed task to todo with a visible error", () => {
+    setup();
+    const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Fail me", description: "Report the failure" }));
+    executeTool(manager, "move_task", { id: created.id, status: "todo" });
+    const claimed = resultData<{ lastRun: { id: string } }>(executeTool(manager, "claim_task", { id: created.id, workerId: "worker-1", leaseSeconds: 60 }));
+
+    const finished = resultData<{ id: string; status: string; lastRun: { status: string; error: string } }>(
+      executeTool(manager, "finish_task_run", { runId: claimed.lastRun.id, status: "failed", error: "Tests failed." }),
+    );
+
+    expect(finished).toMatchObject({ id: created.id, status: "todo", lastRun: { status: "failed", error: "Tests failed." } });
   });
 
   it("rejects a second claim for a task already in progress", () => {
@@ -69,7 +95,13 @@ describe("MCP task tools", () => {
 
     const recovered = manager.recoverExpiredClaims(new Date("2026-01-01T00:00:02.000Z"));
 
-    expect(recovered).toContainEqual({ id: created.id, title: "Recover me", description: "Return after lease expiry", status: "todo" });
+    expect(recovered).toContainEqual(expect.objectContaining({
+      id: created.id,
+      title: "Recover me",
+      description: "Return after lease expiry",
+      status: "todo",
+      lastRun: expect.objectContaining({ status: "timed out", error: "Lease expired." }),
+    }));
   });
 
   it("criteria 5: updates title and description without changing status", () => {

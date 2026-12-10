@@ -5,6 +5,17 @@ export const ACTIVE_STATUSES = ["backlog", "todo", "in progress", "ready"] as co
 export const TASK_STATUSES = [...ACTIVE_STATUSES, "archived"] as const;
 export type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const RUN_STATUSES = ["running", "passed", "failed", "timed out"] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+export interface TaskRun {
+  id: string;
+  workerId: string;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+}
 
 export interface Task {
   id: string;
@@ -13,6 +24,7 @@ export interface Task {
   status: TaskStatus;
   claimedBy?: string;
   leaseExpiresAt?: string;
+  lastRun?: TaskRun;
 }
 
 type TaskRow = {
@@ -22,12 +34,29 @@ type TaskRow = {
   status: TaskStatus;
   claimed_by: string | null;
   lease_expires_at: string | null;
+  current_run_id: string | null;
+  last_run_id: string | null;
+  last_run_worker_id: string | null;
+  last_run_status: RunStatus | null;
+  last_run_started_at: string | null;
+  last_run_finished_at: string | null;
+  last_run_error: string | null;
 };
 
 function taskFromRow(row: TaskRow): Task {
   const task: Task = { id: row.id, title: row.title, description: row.description, status: row.status };
   if (row.claimed_by !== null) task.claimedBy = row.claimed_by;
   if (row.lease_expires_at !== null) task.leaseExpiresAt = row.lease_expires_at;
+  if (row.last_run_id !== null && row.last_run_worker_id !== null && row.last_run_status !== null && row.last_run_started_at !== null) {
+    task.lastRun = {
+      id: row.last_run_id,
+      workerId: row.last_run_worker_id,
+      status: row.last_run_status,
+      startedAt: row.last_run_started_at,
+      ...(row.last_run_finished_at === null ? {} : { finishedAt: row.last_run_finished_at }),
+      ...(row.last_run_error === null ? {} : { error: row.last_run_error }),
+    };
+  }
   return task;
 }
 
@@ -45,6 +74,20 @@ export class TaskNotClaimableError extends Error {
   }
 }
 
+export class TaskRunNotFoundError extends Error {
+  constructor(public readonly runId: string) {
+    super(`Task run not found: ${runId}`);
+    this.name = "TaskRunNotFoundError";
+  }
+}
+
+export class TaskRunStateError extends Error {
+  constructor(public readonly runId: string, public readonly status: RunStatus) {
+    super(`Task run is not active: ${status}`);
+    this.name = "TaskRunStateError";
+  }
+}
+
 export class TaskManager {
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -54,7 +97,8 @@ export class TaskManager {
         description TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('backlog', 'todo', 'in progress', 'ready', 'archived')),
         claimed_by TEXT,
-        lease_expires_at TEXT
+        lease_expires_at TEXT,
+        current_run_id TEXT
       )
     `);
     const columns = this.db.prepare("PRAGMA table_info(tasks)").all() as Array<{ name: string }>;
@@ -64,6 +108,20 @@ export class TaskManager {
     if (!columns.some((column) => column.name === "lease_expires_at")) {
       this.db.exec("ALTER TABLE tasks ADD COLUMN lease_expires_at TEXT");
     }
+    if (!columns.some((column) => column.name === "current_run_id")) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN current_run_id TEXT");
+    }
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS task_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        task_id TEXT NOT NULL,
+        worker_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running', 'passed', 'failed', 'timed out')),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        error TEXT
+      )
+    `);
   }
 
   create(title: string, description: string): Task {
@@ -76,7 +134,16 @@ export class TaskManager {
 
   get(id: string): Task {
     const row = this.db.prepare(
-      "SELECT id, title, description, status, claimed_by, lease_expires_at FROM tasks WHERE id = ?",
+      `SELECT tasks.id, tasks.title, tasks.description, tasks.status, tasks.claimed_by,
+        tasks.lease_expires_at, tasks.current_run_id,
+        runs.id AS last_run_id, runs.worker_id AS last_run_worker_id,
+        runs.status AS last_run_status, runs.started_at AS last_run_started_at,
+        runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       FROM tasks
+       LEFT JOIN task_runs AS runs ON runs.id = (
+         SELECT id FROM task_runs WHERE task_id = tasks.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+       )
+       WHERE tasks.id = ?`,
     ).get(id) as TaskRow | undefined;
     if (!row) throw new TaskNotFoundError(id);
     return taskFromRow(row);
@@ -84,7 +151,16 @@ export class TaskManager {
 
   listActive(): Task[] {
     const rows = this.db.prepare(
-      "SELECT id, title, description, status, claimed_by, lease_expires_at FROM tasks WHERE status != 'archived'",
+      `SELECT tasks.id, tasks.title, tasks.description, tasks.status, tasks.claimed_by,
+        tasks.lease_expires_at, tasks.current_run_id,
+        runs.id AS last_run_id, runs.worker_id AS last_run_worker_id,
+        runs.status AS last_run_status, runs.started_at AS last_run_started_at,
+        runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       FROM tasks
+       LEFT JOIN task_runs AS runs ON runs.id = (
+         SELECT id FROM task_runs WHERE task_id = tasks.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+       )
+       WHERE tasks.status != 'archived'`,
     ).all() as TaskRow[];
     return rows.map(taskFromRow);
   }
@@ -97,7 +173,7 @@ export class TaskManager {
 
   move(id: string, status: ActiveStatus): Task {
     this.get(id);
-    this.db.prepare("UPDATE tasks SET status = ?, claimed_by = NULL, lease_expires_at = NULL WHERE id = ?").run(status, id);
+    this.db.prepare("UPDATE tasks SET status = ?, claimed_by = NULL, lease_expires_at = NULL, current_run_id = NULL WHERE id = ?").run(status, id);
     return this.get(id);
   }
 
@@ -105,9 +181,17 @@ export class TaskManager {
     const task = this.get(id);
     this.recoverExpiredClaims(now);
     const leaseExpiresAt = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
-    const result = this.db.prepare(
-      "UPDATE tasks SET status = 'in progress', claimed_by = ?, lease_expires_at = ? WHERE id = ? AND status = 'todo'",
-    ).run(workerId, leaseExpiresAt, id);
+    const runId = randomUUID();
+    const result = this.db.transaction(() => {
+      const claimResult = this.db.prepare(
+        "UPDATE tasks SET status = 'in progress', claimed_by = ?, lease_expires_at = ?, current_run_id = ? WHERE id = ? AND status = 'todo'",
+      ).run(workerId, leaseExpiresAt, runId, id);
+      if (claimResult.changes === 0) return claimResult;
+      this.db.prepare(
+        "INSERT INTO task_runs (id, task_id, worker_id, status, started_at) VALUES (?, ?, ?, 'running', ?)",
+      ).run(runId, id, workerId, now.toISOString());
+      return claimResult;
+    })();
     if (result.changes === 0) throw new TaskNotClaimableError(id, task.status);
     return this.get(id);
   }
@@ -118,10 +202,31 @@ export class TaskManager {
     ).all(now.toISOString()) as Array<{ id: string }>;
     if (expired.length > 0) {
       this.db.prepare(
-        "UPDATE tasks SET status = 'todo', claimed_by = NULL, lease_expires_at = NULL WHERE status = 'in progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?",
+        "UPDATE task_runs SET status = 'timed out', finished_at = ?, error = 'Lease expired.' WHERE status = 'running' AND id IN (SELECT current_run_id FROM tasks WHERE status = 'in progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)",
+      ).run(now.toISOString(), now.toISOString());
+      this.db.prepare(
+        "UPDATE tasks SET status = 'todo', claimed_by = NULL, lease_expires_at = NULL, current_run_id = NULL WHERE status = 'in progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?",
       ).run(now.toISOString());
     }
     return expired.map(({ id }) => this.get(id));
+  }
+
+  finishRun(runId: string, status: Exclude<RunStatus, "running" | "timed out">, error?: string, now = new Date()): Task {
+    const run = this.db.prepare("SELECT id, task_id, status FROM task_runs WHERE id = ?").get(runId) as { id: string; task_id: string; status: RunStatus } | undefined;
+    if (!run) throw new TaskRunNotFoundError(runId);
+    if (run.status !== "running") throw new TaskRunStateError(runId, run.status);
+
+    const taskStatus: ActiveStatus = status === "passed" ? "ready" : "todo";
+    const result = this.db.transaction(() => {
+      const taskResult = this.db.prepare(
+        "UPDATE tasks SET status = ?, claimed_by = NULL, lease_expires_at = NULL, current_run_id = NULL WHERE id = ? AND current_run_id = ?",
+      ).run(taskStatus, run.task_id, runId);
+      if (taskResult.changes === 0) return taskResult;
+      this.db.prepare("UPDATE task_runs SET status = ?, finished_at = ?, error = ? WHERE id = ?").run(status, now.toISOString(), error ?? null, runId);
+      return taskResult;
+    })();
+    if (result.changes === 0) throw new TaskRunStateError(runId, "timed out");
+    return this.get(run.task_id);
   }
 
   archive(id: string): Task {

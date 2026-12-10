@@ -19,12 +19,18 @@ export default function BoardPage() {
               <span className="task-count">{columns[status].length}</span>
             </div>
             <div className="task-list">
-              {columns[status].map((task) => (
-                <article className="task-card" key={task.id}>
-                  <h3>{task.title}</h3>
-                  <p>{task.description}</p>
-                </article>
-              ))}
+                {columns[status].map((task) => (
+                  <article className="task-card" key={task.id}>
+                    <h3>{task.title}</h3>
+                    <p>{task.description}</p>
+                    {task.lastRun && (
+                      <div className={`run-summary run-${task.lastRun.status.replace(" ", "-")}`}>
+                        <p>Latest run: {task.lastRun.status}</p>
+                        {task.lastRun.error && <p>{task.lastRun.error}</p>}
+                      </div>
+                    )}
+                  </article>
+                ))}
             </div>
           </section>
         ))}

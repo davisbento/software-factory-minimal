@@ -23,5 +23,10 @@ h2 { font-size: 14px; margin: 0; text-transform: lowercase; }
 .task-card { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 14px; }
 h3 { font-size: 15px; margin: 0 0 8px; }
 .task-card p { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0; }
+.run-summary { border-left: 2px solid var(--muted); margin-top: 12px; padding-left: 8px; }
+.run-summary p:first-child { color: var(--text); font-size: 12px; font-weight: 700; }
+.run-passed { border-color: var(--accent); }
+.run-failed, .run-timed-out { border-color: #f09a9a; }
+.run-running { border-color: #e7c777; }
 @media (max-width: 900px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .board-page { padding: 32px 16px; } .board { grid-template-columns: 1fr; } }
