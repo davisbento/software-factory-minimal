@@ -28,8 +28,8 @@ make destroy
 
 ## Run the internal orchestrator
 
-The Compose stack includes a single-worker orchestrator. It stays idle until
-`FACTORY_WORKER_COMMAND` is set. The command runs inside an isolated git
+The Compose stack includes a generic single-worker orchestrator. It stays idle
+until `FACTORY_WORKER_COMMAND` is set. The command runs inside an isolated git
 worktree for the claimed task, with these environment variables available:
 
 - `FACTORY_TASK_ID`
@@ -53,6 +53,41 @@ The web board at <http://localhost:3000> shows the latest run on each task.
 Passing runs move the task to `ready`. Failed runs return the task to `todo`
 and show the failure message on the task card. Expired worker leases appear as
 timed-out runs.
+
+### Run the OpenCode worker
+
+The fixed OpenCode worker runs on the host so it can use the local OpenCode CLI
+and credentials. Start the web and MCP services first:
+
+```sh
+make up
+```
+
+Then run the worker in a second terminal:
+
+```sh
+make orchestrator
+```
+
+It polls the MCP server every five seconds, claims one `todo` task, and runs:
+
+```sh
+opencode run --model openai/gpt-5.6-luna#medium --auto "...task prompt..."
+```
+
+The task title and description become the prompt. The OpenCode process runs in
+the task's isolated worktree. The default worker keeps that worktree after the
+run so its changes can be inspected under `.factory-worktrees/`.
+
+Override the model when needed:
+
+```sh
+OPENCODE_MODEL=openai/gpt-5.6-luna make orchestrator
+```
+
+Use `docker compose logs -f orchestrator` only for the Compose worker. The
+host-side OpenCode worker writes its output to the terminal running `make
+orchestrator`.
 
 ## Runtime contract
 

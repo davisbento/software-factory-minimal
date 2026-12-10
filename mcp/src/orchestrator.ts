@@ -29,6 +29,21 @@ export type OrchestratorOptions = {
   leaseSeconds: number;
 };
 
+type CommandOptions = {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  timeout: number;
+  maxBuffer: number;
+};
+
+export type CommandRunner = (
+  file: string,
+  args: string[],
+  options: CommandOptions,
+) => Promise<{ stdout: string; stderr: string }>;
+
+const defaultCommandRunner: CommandRunner = (file, args, options) => execFileAsync(file, args, options) as Promise<{ stdout: string; stderr: string }>;
+
 export class Orchestrator {
   private running = false;
 
@@ -79,7 +94,11 @@ export class Orchestrator {
 }
 
 export class GitWorktreeManager implements WorkspaceManager {
-  constructor(private readonly repositoryPath: string, private readonly worktreeRoot: string) {}
+  constructor(
+    private readonly repositoryPath: string,
+    private readonly worktreeRoot: string,
+    private readonly keepWorktrees = false,
+  ) {}
 
   async prepare(task: Task): Promise<Workspace> {
     const runId = task.lastRun?.id;
@@ -91,6 +110,10 @@ export class GitWorktreeManager implements WorkspaceManager {
   }
 
   async cleanup(workspace: Workspace): Promise<void> {
+    if (this.keepWorktrees) {
+      console.log(`[orchestrator] keeping workspace ${workspace.path}`);
+      return;
+    }
     await execFileAsync("git", ["worktree", "remove", "--force", workspace.path], { cwd: this.repositoryPath });
   }
 }
@@ -125,6 +148,79 @@ export class ShellWorker implements Worker {
         .slice(-10000);
       if (output) console.error(`[worker:${task.id}] ${output}`);
       return { passed: false, error: output || "Worker command failed." };
+    }
+  }
+}
+
+export type OpenCodeWorkerOptions = {
+  binary?: string;
+  model: string;
+  agent?: string;
+  timeoutMs?: number;
+  autoApprove?: boolean;
+};
+
+export class OpenCodeWorker implements Worker {
+  private readonly binary: string;
+  private readonly model: string;
+  private readonly agent?: string;
+  private readonly timeoutMs: number;
+  private readonly autoApprove: boolean;
+  private readonly runCommand: CommandRunner;
+
+  constructor(options: OpenCodeWorkerOptions, runCommand = defaultCommandRunner) {
+    this.binary = options.binary ?? "opencode";
+    this.model = options.model;
+    this.agent = options.agent;
+    this.timeoutMs = options.timeoutMs ?? 30 * 60 * 1000;
+    this.autoApprove = options.autoApprove ?? true;
+    this.runCommand = runCommand;
+  }
+
+  async run(task: Task, workspace: Workspace): Promise<{ passed: boolean; error?: string }> {
+    const prompt = [
+      "You are an autonomous software implementation worker.",
+      "Implement the task below in the current repository.",
+      "Work only inside the current workspace. Do not modify the parent checkout.",
+      "Inspect the existing code and conventions before editing.",
+      "Run the relevant tests and build checks before finishing.",
+      "Leave the implementation and any useful test changes in the workspace for review.",
+      "",
+      `Task title: ${task.title}`,
+      "Task description:",
+      task.description,
+    ].join("\n");
+    const args = ["run", "--model", this.model, "--format", "json"];
+    if (this.agent) args.push("--agent", this.agent);
+    if (this.autoApprove) args.push("--auto");
+    args.push(prompt);
+
+    const environment = {
+      ...process.env,
+      FACTORY_TASK_ID: task.id,
+      FACTORY_TASK_TITLE: task.title,
+      FACTORY_TASK_DESCRIPTION: task.description,
+      FACTORY_WORKSPACE: workspace.path,
+    };
+
+    try {
+      const result = await this.runCommand(this.binary, args, {
+        cwd: workspace.path,
+        env: environment,
+        timeout: this.timeoutMs,
+        maxBuffer: 10 * 1024 * 1024,
+      });
+      if (result.stdout) console.log(`[opencode:${task.id}] ${result.stdout.trim()}`);
+      if (result.stderr) console.error(`[opencode:${task.id}] ${result.stderr.trim()}`);
+      return { passed: true };
+    } catch (error) {
+      const commandError = error as { message?: string; stdout?: string; stderr?: string };
+      const output = [commandError.stdout, commandError.stderr, commandError.message]
+        .filter((value): value is string => Boolean(value && value.trim()))
+        .join("\n")
+        .slice(-10000);
+      if (output) console.error(`[opencode:${task.id}] ${output}`);
+      return { passed: false, error: output || "OpenCode worker failed." };
     }
   }
 }

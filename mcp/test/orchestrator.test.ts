@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/task-manager.js";
-import { Orchestrator, type ClaimedTaskClient, type Workspace, type WorkspaceManager, type Worker } from "../src/orchestrator.js";
+import { OpenCodeWorker, Orchestrator, type ClaimedTaskClient, type Workspace, type WorkspaceManager, type Worker } from "../src/orchestrator.js";
 
 function task(status: Task["status"], id = "task-1"): Task {
   return { id, title: "Build feature", description: "Implement the feature", status };
@@ -50,6 +50,35 @@ class FakeWorkspaceManager implements WorkspaceManager {
 }
 
 describe("Orchestrator", () => {
+  it("dispatches a task to OpenCode with the configured model and prompt", async () => {
+    const calls: Array<{ file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }> = [];
+    const worker = new OpenCodeWorker(
+      { binary: "opencode", model: "openai/gpt-5.6-luna#medium" },
+      async (file, args, options) => {
+        calls.push({ file, args, cwd: options.cwd, env: options.env });
+        return { stdout: "completed", stderr: "" };
+      },
+    );
+
+    const result = await worker.run(task("todo"), { path: "/workspace/task-1" });
+
+    expect(result).toEqual({ passed: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.file).toBe("opencode");
+    expect(calls[0]?.args.slice(0, 6)).toEqual([
+      "run",
+      "--model",
+      "openai/gpt-5.6-luna#medium",
+      "--format",
+      "json",
+      "--auto",
+    ]);
+    expect(calls[0]?.args.at(-1)).toContain("Task title: Build feature");
+    expect(calls[0]?.args.at(-1)).toContain("Implement the feature");
+    expect(calls[0]?.cwd).toBe("/workspace/task-1");
+    expect(calls[0]?.env.FACTORY_TASK_ID).toBe("task-1");
+  });
+
   it("polls active tasks, claims the first todo task, and records success", async () => {
     const client = new FakeClient();
     const workspace = new FakeWorkspaceManager();
