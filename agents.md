@@ -54,17 +54,9 @@ The `mcp/` directory contains the TypeScript MCP server.
 The Compose configuration exposes host port `3001` for MCP clients. Agents
 connect to `http://localhost:3001/mcp` when the Compose stack is running.
 
-### Orchestrator
-
-The `orchestrator` Compose service connects to the MCP server as a client. It
-polls `todo` tasks, claims one task, creates an isolated git worktree, runs the
-configured `FACTORY_WORKER_COMMAND`, and records the result through MCP. It is
-idle when no worker command is configured.
-
-- `FACTORY_WORKER_COMMAND` is the worker command executed in the task
-  worktree.
-- `docker compose logs -f orchestrator` shows live worker output.
-- The web board shows the latest run status and failure message on each task.
+The Compose stack starts only the web and MCP services. It does not start a task
+worker or claim tasks automatically. Worker processes, when needed, connect to
+the MCP service as clients and use the existing task and run tools.
 
 ### Persistence
 
