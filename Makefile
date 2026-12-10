@@ -1,4 +1,4 @@
-.PHONY: up down restart build orchestrator inspect logs ps clean destroy
+.PHONY: up down restart build inspect logs ps clean destroy
 
 up:
 	mkdir -p data
@@ -14,10 +14,6 @@ restart:
 
 build:
 	docker compose build
-
-orchestrator:
-	mkdir -p data
-	cd mcp && npm run build && DATABASE_PATH="$(CURDIR)/data/tasks.sqlite" MCP_URL="http://localhost:3001/mcp" FACTORY_REPOSITORY="$(CURDIR)" FACTORY_WORKTREE_ROOT="$(CURDIR)/.factory-worktrees" FACTORY_WORKER_MODE=opencode FACTORY_KEEP_WORKTREES=true FACTORY_CONCURRENCY="$${FACTORY_CONCURRENCY:-3}" OPENCODE_MODEL="$${OPENCODE_MODEL:-openai/gpt-5.6-luna#medium}" node dist/orchestrator-index.js
 
 inspect:
 	mkdir -p data
