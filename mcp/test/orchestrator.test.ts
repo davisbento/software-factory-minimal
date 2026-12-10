@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/task-manager.js";
-import { OpenCodeWorker, Orchestrator, type ClaimedTaskClient, type Workspace, type WorkspaceManager, type Worker } from "../src/orchestrator.js";
+import { defaultCommandRunner, OpenCodeWorker, Orchestrator, type ClaimedTaskClient, type Workspace, type WorkspaceManager, type Worker } from "../src/orchestrator.js";
 
 function task(status: Task["status"], id = "task-1"): Task {
   return { id, title: "Build feature", description: "Implement the feature", status };
@@ -50,6 +50,20 @@ class FakeWorkspaceManager implements WorkspaceManager {
 }
 
 describe("Orchestrator", () => {
+  it("closes worker stdin so non-interactive commands can start", async () => {
+    const result = await defaultCommandRunner(process.execPath, [
+      "-e",
+      "process.stdin.resume(); process.stdin.once('end', () => process.stdout.write('stdin closed'));",
+    ], {
+      cwd: process.cwd(),
+      env: process.env,
+      timeout: 1000,
+      maxBuffer: 1024,
+    });
+
+    expect(result.stdout).toBe("stdin closed");
+  });
+
   it("dispatches a task to OpenCode with the configured model and prompt", async () => {
     const calls: Array<{ file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }> = [];
     const worker = new OpenCodeWorker(

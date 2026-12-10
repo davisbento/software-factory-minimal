@@ -43,7 +43,21 @@ export type CommandRunner = (
   options: CommandOptions,
 ) => Promise<{ stdout: string; stderr: string }>;
 
-const defaultCommandRunner: CommandRunner = (file, args, options) => execFileAsync(file, args, options) as Promise<{ stdout: string; stderr: string }>;
+export const defaultCommandRunner: CommandRunner = (file, args, options) => new Promise((resolve, reject) => {
+  const child = execFile(file, args, options, (error, stdout, stderr) => {
+    if (error) {
+      Object.assign(error, { stdout, stderr });
+      reject(error);
+      return;
+    }
+    resolve({ stdout, stderr });
+  });
+
+  // OpenCode's non-interactive runner waits for stdin to close. execFile()
+  // creates a pipe by default, so explicitly send EOF instead of leaving the
+  // worker blocked forever waiting for input that the orchestrator cannot send.
+  child.stdin?.end();
+});
 
 export class Orchestrator {
   private activeRuns = 0;
