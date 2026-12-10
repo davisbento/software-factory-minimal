@@ -41,16 +41,18 @@ The web container listens on port `3000`. Open
 
 The `mcp/` directory contains the TypeScript MCP server.
 
-- The server uses stdio transport.
+- The server uses Streamable HTTP transport at `/mcp` on port `3001` by
+  default.
+- The server supports stdio when started with `MCP_TRANSPORT=stdio`, which is
+  used by the local MCP Inspector workflow.
 - MCP clients use the tools `create_task`, `get_task`, `list_tasks`,
   `move_task`, `update_task`, and `archive_task`.
 - Zod validates every tool input at the server boundary.
 - SQLite stores active and archived task records.
 - The server uses the same database path as the web application.
 
-The Compose configuration reserves host port `3001` for the MCP service, but
-the current MCP transport is stdio rather than HTTP. Agents must attach to the
-MCP process through its standard input and output.
+The Compose configuration exposes host port `3001` for MCP clients. Agents
+connect to `http://localhost:3001/mcp` when the Compose stack is running.
 
 ### Persistence
 

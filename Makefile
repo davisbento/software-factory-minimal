@@ -17,7 +17,7 @@ build:
 
 inspect:
 	mkdir -p data
-	cd mcp && npm run build && DATABASE_PATH="$(CURDIR)/data/tasks.sqlite" npx --yes @modelcontextprotocol/inspector node dist/index.js
+	cd mcp && npm run build && MCP_TRANSPORT=stdio DATABASE_PATH="$(CURDIR)/data/tasks.sqlite" npx --yes @modelcontextprotocol/inspector node dist/index.js
 
 logs:
 	docker compose logs -f
