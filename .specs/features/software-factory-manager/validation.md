@@ -1,6 +1,6 @@
 # Validation report: Software Factory Manager
 
-## Verdict
+## Validation: PASS
 
 **VERDICT: PASS** — criteria 1–8 are implemented with evidence in the current tree. The
 web and MCP tests/builds pass, Docker Compose validates, and both service images
