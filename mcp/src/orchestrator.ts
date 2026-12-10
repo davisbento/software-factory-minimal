@@ -187,6 +187,8 @@ export type OpenCodeWorkerOptions = {
   agent?: string;
   timeoutMs?: number;
   autoApprove?: boolean;
+  standalone?: boolean;
+  printLogs?: boolean;
 };
 
 export class OpenCodeWorker implements Worker {
@@ -195,6 +197,8 @@ export class OpenCodeWorker implements Worker {
   private readonly agent?: string;
   private readonly timeoutMs: number;
   private readonly autoApprove: boolean;
+  private readonly standalone: boolean;
+  private readonly printLogs: boolean;
   private readonly runCommand: CommandRunner;
 
   constructor(options: OpenCodeWorkerOptions, runCommand = defaultCommandRunner) {
@@ -203,6 +207,8 @@ export class OpenCodeWorker implements Worker {
     this.agent = options.agent;
     this.timeoutMs = options.timeoutMs ?? 30 * 60 * 1000;
     this.autoApprove = options.autoApprove ?? true;
+    this.standalone = options.standalone ?? true;
+    this.printLogs = options.printLogs ?? true;
     this.runCommand = runCommand;
   }
 
@@ -219,7 +225,10 @@ export class OpenCodeWorker implements Worker {
       "Task description:",
       task.description,
     ].join("\n");
-    const args = ["run", "--model", this.model, "--format", "json"];
+    const args = [];
+    if (this.standalone) args.push("--standalone");
+    if (this.printLogs) args.push("--print-logs");
+    args.push("run", "--model", this.model, "--format", "json");
     if (this.agent) args.push("--agent", this.agent);
     if (this.autoApprove) args.push("--auto");
     args.push(prompt);

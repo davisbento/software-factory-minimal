@@ -65,7 +65,9 @@ describe("Orchestrator", () => {
     expect(result).toEqual({ passed: true });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.file).toBe("opencode");
-    expect(calls[0]?.args.slice(0, 6)).toEqual([
+    expect(calls[0]?.args.slice(0, 8)).toEqual([
+      "--standalone",
+      "--print-logs",
       "run",
       "--model",
       "openai/gpt-5.6-luna#medium",

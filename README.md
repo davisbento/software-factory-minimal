@@ -74,7 +74,7 @@ It polls the MCP server every five seconds, claims up to three `todo` tasks, and
 runs one OpenCode process per claimed task:
 
 ```sh
-opencode run --model openai/gpt-5.6-luna#medium --auto "...task prompt..."
+opencode --standalone --print-logs run --model openai/gpt-5.6-luna#medium --auto "...task prompt..."
 ```
 
 The task title and description become the prompt. The OpenCode process runs in
