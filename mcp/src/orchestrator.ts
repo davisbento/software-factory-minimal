@@ -27,6 +27,7 @@ export type Worker = {
 export type OrchestratorOptions = {
   workerId: string;
   leaseSeconds: number;
+  maxConcurrency?: number;
 };
 
 type CommandOptions = {
@@ -45,50 +46,78 @@ export type CommandRunner = (
 const defaultCommandRunner: CommandRunner = (file, args, options) => execFileAsync(file, args, options) as Promise<{ stdout: string; stderr: string }>;
 
 export class Orchestrator {
-  private running = false;
+  private activeRuns = 0;
+  private polling = false;
+  private readonly maxConcurrency: number;
 
   constructor(
     private readonly client: ClaimedTaskClient,
     private readonly workspaceManager: WorkspaceManager,
     private readonly worker: Worker,
     private readonly options: OrchestratorOptions,
-  ) {}
+  ) {
+    this.maxConcurrency = Math.max(1, options.maxConcurrency ?? 1);
+  }
 
   async runOnce(): Promise<Task | undefined> {
-    if (this.running) return undefined;
-    this.running = true;
+    if (this.activeRuns >= this.maxConcurrency) return undefined;
+    this.activeRuns += 1;
 
     try {
       const task = (await this.client.listActiveTasks()).find((candidate) => candidate.status === "todo");
       if (!task) return undefined;
+      return await this.executeTask(task);
+    } finally {
+      this.activeRuns -= 1;
+    }
+  }
 
-      let claimedTask: Task;
-      try {
-        claimedTask = await this.client.claimTask(task.id, this.options.workerId, this.options.leaseSeconds);
-      } catch (error) {
-        console.error(`[orchestrator] could not claim task ${task.id}:`, error);
-        return undefined;
-      }
+  async runAvailable(): Promise<void> {
+    if (this.polling || this.activeRuns >= this.maxConcurrency) return;
+    this.polling = true;
 
-      const runId = claimedTask.lastRun?.id;
-      if (!runId) throw new Error(`Claimed task has no active run: ${claimedTask.id}`);
-
-      let workspace: Workspace | undefined;
-      let result: { passed: boolean; error?: string };
-      try {
-        workspace = await this.workspaceManager.prepare(claimedTask);
-        result = await this.worker.run(claimedTask, workspace);
-      } catch (error) {
-        result = { passed: false, error: error instanceof Error ? error.message : String(error) };
-      }
-
-      try {
-        return await this.client.finishTaskRun(runId, result.passed ? "passed" : "failed", result.error);
-      } finally {
-        if (workspace) await this.workspaceManager.cleanup(workspace);
+    try {
+      const slots = this.maxConcurrency - this.activeRuns;
+      const tasks = await this.client.listActiveTasks();
+      const candidates = tasks.filter((candidate) => candidate.status === "todo").slice(0, slots);
+      this.activeRuns += candidates.length;
+      for (const task of candidates) {
+        void this.executeTask(task)
+          .catch((error) => console.error(`[orchestrator] task ${task.id} failed unexpectedly:`, error))
+          .finally(() => {
+            this.activeRuns -= 1;
+          });
       }
     } finally {
-      this.running = false;
+      this.polling = false;
+    }
+  }
+
+  private async executeTask(task: Task): Promise<Task | undefined> {
+    let claimedTask: Task;
+    try {
+      claimedTask = await this.client.claimTask(task.id, this.options.workerId, this.options.leaseSeconds);
+    } catch (error) {
+      console.error(`[orchestrator] could not claim task ${task.id}:`, error);
+      return undefined;
+    }
+
+    const runId = claimedTask.lastRun?.id;
+    if (!runId) throw new Error(`Claimed task has no active run: ${claimedTask.id}`);
+
+    let workspace: Workspace | undefined;
+    let result: { passed: boolean; error?: string };
+    try {
+      workspace = await this.workspaceManager.prepare(claimedTask);
+      result = await this.worker.run(claimedTask, workspace);
+    } catch (error) {
+      result = { passed: false, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    try {
+      return await this.client.finishTaskRun(runId, result.passed ? "passed" : "failed", result.error);
+    } finally {
+      if (workspace) await this.workspaceManager.cleanup(workspace);
     }
   }
 }

@@ -7,6 +7,7 @@ const workerMode = process.env.FACTORY_WORKER_MODE ?? "shell";
 const workerCommand = process.env.FACTORY_WORKER_COMMAND;
 const pollMs = Number(process.env.FACTORY_POLL_MS ?? 5000);
 const leaseSeconds = Number(process.env.FACTORY_LEASE_SECONDS ?? 1800);
+const maxConcurrency = Number(process.env.FACTORY_CONCURRENCY ?? 1);
 const repositoryPath = process.env.FACTORY_REPOSITORY ?? process.cwd();
 const worktreeRoot = process.env.FACTORY_WORKTREE_ROOT ?? `${repositoryPath}/.factory-worktrees`;
 const keepWorktrees = process.env.FACTORY_KEEP_WORKTREES === "true";
@@ -36,7 +37,7 @@ const orchestrator = worker
       client,
       new GitWorktreeManager(repositoryPath, worktreeRoot, keepWorktrees),
       worker,
-      { workerId, leaseSeconds },
+      { workerId, leaseSeconds, maxConcurrency },
     )
   : undefined;
 
@@ -50,6 +51,6 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
 while (!stopping) {
-  if (orchestrator) await orchestrator.runOnce();
+  if (orchestrator) await orchestrator.runAvailable();
   await new Promise((resolve) => setTimeout(resolve, pollMs));
 }

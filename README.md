@@ -28,7 +28,8 @@ make destroy
 
 ## Run the internal orchestrator
 
-The Compose stack includes a generic single-worker orchestrator. It stays idle
+The Compose stack includes a generic orchestrator with a default concurrency of
+three workers. It stays idle
 until `FACTORY_WORKER_COMMAND` is set. The command runs inside an isolated git
 worktree for the claimed task, with these environment variables available:
 
@@ -69,7 +70,8 @@ Then run the worker in a second terminal:
 make orchestrator
 ```
 
-It polls the MCP server every five seconds, claims one `todo` task, and runs:
+It polls the MCP server every five seconds, claims up to three `todo` tasks, and
+runs one OpenCode process per claimed task:
 
 ```sh
 opencode run --model openai/gpt-5.6-luna#medium --auto "...task prompt..."
@@ -88,6 +90,12 @@ OPENCODE_MODEL=openai/gpt-5.6-luna make orchestrator
 Use `docker compose logs -f orchestrator` only for the Compose worker. The
 host-side OpenCode worker writes its output to the terminal running `make
 orchestrator`.
+
+Override the number of concurrent workers when needed:
+
+```sh
+FACTORY_CONCURRENCY=1 make orchestrator
+```
 
 ## Runtime contract
 

@@ -95,6 +95,28 @@ describe("Orchestrator", () => {
     expect(workspace.cleaned).toBe(1);
   });
 
+  it("dispatches up to the configured concurrency", async () => {
+    const client = new FakeClient();
+    const workspace = new FakeWorkspaceManager();
+    const worker: Worker = { run: async () => ({ passed: true }) };
+    const orchestrator = new Orchestrator(client, workspace, worker, {
+      workerId: "worker-1",
+      leaseSeconds: 60,
+      maxConcurrency: 2,
+    });
+
+    await orchestrator.runAvailable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(client.claimed).toEqual([
+      { id: "task-1", workerId: "worker-1", leaseSeconds: 60 },
+      { id: "later-task", workerId: "worker-1", leaseSeconds: 60 },
+    ]);
+    expect(client.finished).toHaveLength(2);
+    expect(workspace.prepared).toBe(2);
+    expect(workspace.cleaned).toBe(2);
+  });
+
   it("records worker failure and returns the task to todo", async () => {
     const client = new FakeClient();
     const workspace = new FakeWorkspaceManager();
