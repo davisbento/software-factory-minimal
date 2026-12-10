@@ -18,6 +18,7 @@ services:
     build:
       context: .
       dockerfile: docker/mcp.Dockerfile
+    stdin_open: true
     environment:
       DATABASE_PATH: /data/tasks.sqlite
       HOST: 0.0.0.0

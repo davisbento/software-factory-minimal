@@ -1,8 +1,9 @@
 FROM node:22-alpine AS dependencies
 
 WORKDIR /app
+RUN apk add --no-cache python3 make g++
 COPY web/package*.json ./
-RUN npm ci
+RUN npm ci --build-from-source=better-sqlite3
 
 FROM dependencies AS build
 

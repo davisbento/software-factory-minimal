@@ -1,7 +1,7 @@
-node_modules
+**/node_modules
 npm-debug.log*
-.next
-dist
+**/.next
+**/dist
 coverage
 .git
 .DS_Store
