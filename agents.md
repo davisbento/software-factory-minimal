@@ -55,8 +55,10 @@ The Compose configuration exposes host port `3001` for MCP clients. Agents
 connect to `http://localhost:3001/mcp` when the Compose stack is running.
 
 The Compose stack starts only the web and MCP services. It does not start a task
-worker or claim tasks automatically. Worker processes, when needed, connect to
-the MCP service as clients and use the existing task and run tools.
+worker or claim tasks automatically. The host-side `make orchestrator` target
+runs the OpenCode worker, connects to the MCP service as a client, and creates
+isolated worktrees under `.factory-worktrees/`. It requires the local OpenCode
+CLI and credentials.
 
 ### Persistence
 

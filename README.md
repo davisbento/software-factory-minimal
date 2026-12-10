@@ -26,6 +26,35 @@ resetting local state:
 make destroy
 ```
 
+## Run the OpenCode worker
+
+The Compose stack starts the web and MCP services only. The OpenCode worker runs
+on the host so it can use the local OpenCode CLI, credentials, and isolated git
+worktrees. Start the services first:
+
+```sh
+make up
+```
+
+Then run the worker in a second terminal:
+
+```sh
+make orchestrator
+```
+
+The worker polls the MCP server every five seconds, claims up to three `todo`
+tasks, and runs one OpenCode process per claimed task. The task title and
+description become the prompt. Worker output is written to the terminal running
+`make orchestrator`, and the default worker keeps completed worktrees under
+`.factory-worktrees/` for inspection.
+
+Override the model or concurrency when needed:
+
+```sh
+OPENCODE_MODEL=openai/gpt-5.6-luna make orchestrator
+FACTORY_CONCURRENCY=1 make orchestrator
+```
+
 ## Runtime contract
 
 - `web/` is a Node application with `npm ci`, `npm run build`, and `npm start`.
