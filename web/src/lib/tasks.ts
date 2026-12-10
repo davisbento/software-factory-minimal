@@ -12,7 +12,7 @@ export type Task = {
   status: TaskStatus;
 };
 
-const databasePath = process.env.SFM_DATABASE_PATH ?? join(process.cwd(), "data", "tasks.sqlite");
+const databasePath = process.env.DATABASE_PATH ?? join(process.cwd(), "data", "tasks.sqlite");
 
 function openDatabase() {
   if (databasePath !== ":memory:") {
