@@ -28,21 +28,21 @@ services:
     volumes:
       - ./data:/data
 
-  orchestrator:
-    build:
-      context: .
-      dockerfile: docker/mcp.Dockerfile
-    command: npm run start:orchestrator
-    environment:
-      MCP_URL: http://mcp:3001/mcp
-      FACTORY_REPOSITORY: /workspace
-      FACTORY_WORKTREE_ROOT: /workspace/.factory-worktrees
-      FACTORY_WORKER_ID: ${FACTORY_WORKER_ID:-factory-worker-1}
-      FACTORY_CONCURRENCY: ${FACTORY_CONCURRENCY:-3}
-      FACTORY_WORKER_COMMAND: ${FACTORY_WORKER_COMMAND:-}
-      FACTORY_POLL_MS: ${FACTORY_POLL_MS:-5000}
-      FACTORY_LEASE_SECONDS: ${FACTORY_LEASE_SECONDS:-1800}
-    volumes:
-      - .:/workspace
-    depends_on:
-      - mcp
+  # # # orchestrator:
+  # # #   build:
+  # # #     context: .
+  # # #     dockerfile: docker/mcp.Dockerfile
+  # # #   command: npm run start:orchestrator
+  # # #   environment:
+  # # #     MCP_URL: http://mcp:3001/mcp
+  # # #     FACTORY_REPOSITORY: /workspace
+  # # #     FACTORY_WORKTREE_ROOT: /workspace/.factory-worktrees
+  # # #     FACTORY_WORKER_ID: ${FACTORY_WORKER_ID:-factory-worker-1}
+  # # #     FACTORY_CONCURRENCY: ${FACTORY_CONCURRENCY:-3}
+  # # #     FACTORY_WORKER_COMMAND: ${FACTORY_WORKER_COMMAND:-}
+  # # #     FACTORY_POLL_MS: ${FACTORY_POLL_MS:-5000}
+  # # #     FACTORY_LEASE_SECONDS: ${FACTORY_LEASE_SECONDS:-1800}
+  # #   volumes:
+  # #     - .:/workspace
+  #   depends_on:
+  #     - mcp
