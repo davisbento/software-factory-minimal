@@ -10,7 +10,7 @@ services:
     ports:
       - "${WEB_PORT:-3000}:3000"
     volumes:
-      - sqlite-data:/data
+      - ./data:/data
     depends_on:
       - mcp
 
@@ -26,7 +26,4 @@ services:
     ports:
       - "${MCP_PORT:-3001}:3001"
     volumes:
-      - sqlite-data:/data
-
-volumes:
-  sqlite-data:
+      - ./data:/data

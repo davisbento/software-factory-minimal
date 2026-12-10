@@ -5,3 +5,4 @@ npm-debug.log*
 coverage
 .git
 .DS_Store
+data

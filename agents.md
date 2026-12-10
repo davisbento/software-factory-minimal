@@ -54,8 +54,8 @@ MCP process through its standard input and output.
 
 ### Persistence
 
-Docker Compose mounts the named volume `sqlite-data` at `/data` in both
-containers. Both services use:
+Docker Compose bind mounts the ignored repository-local `data/` directory at
+`/data` in both containers. Both services use:
 
 ```text
 DATABASE_PATH=/data/tasks.sqlite

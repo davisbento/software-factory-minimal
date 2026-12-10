@@ -9,17 +9,20 @@ application with one command:
 docker compose up --build
 ```
 
-The board is available at <http://localhost:3000>. The MCP server listens on
-<http://localhost:3001>. Set `WEB_PORT` or `MCP_PORT` when either host port is
-already in use.
+The board is available at <http://localhost:3000>. The MCP service uses stdio;
+run `make inspect` to connect the MCP Inspector. Host port `3001` is reserved
+for a future network transport. Set `WEB_PORT` or `MCP_PORT` when either host
+port is already in use.
 
-Both services receive the same `DATABASE_PATH` (`/data/tasks.sqlite`) and mount
-the named `sqlite-data` volume. Task data therefore remains available when
-containers are recreated. Stop the application with `Ctrl-C`; remove the
-persistent data only when intentionally resetting local state:
+Both services receive the same `DATABASE_PATH` (`/data/tasks.sqlite`) and bind
+mount the ignored local `data/` directory. The MCP Inspector also uses
+`data/tasks.sqlite`, so tasks created through the Inspector appear in the web
+board. Task data remains available when containers are recreated. Stop the
+application with `Ctrl-C`; remove the persistent data only when intentionally
+resetting local state:
 
 ```sh
-docker compose down -v
+make destroy
 ```
 
 ## Runtime contract
