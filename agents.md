@@ -68,16 +68,17 @@ rebuilds. The data is removed only by `make destroy`.
 
 Run these commands from the repository root.
 
-| Command | Action |
-| --- | --- |
-| `make up` | Build images and start the web and MCP containers in the background. |
-| `make down` | Stop and remove the Compose containers. Keep SQLite data. |
-| `make restart` | Stop, rebuild, and start the complete stack. |
-| `make build` | Build both service images without starting containers. |
-| `make logs` | Follow logs from all services. Stop with `Ctrl-C`. |
-| `make ps` | Show the status of all Compose containers, including stopped ones. |
-| `make clean` | Stop and remove containers and orphaned Compose resources. Keep SQLite data. |
-| `make destroy` | Stop and remove containers, orphaned resources, and the SQLite volume. |
+| Command        | Action                                                                       |
+| -------------- | ---------------------------------------------------------------------------- |
+| `make up`      | Build images and start the web and MCP containers in the background.         |
+| `make down`    | Stop and remove the Compose containers. Keep SQLite data.                    |
+| `make restart` | Stop, rebuild, and start the complete stack.                                 |
+| `make build`   | Build both service images without starting containers.                       |
+| `make inspect` | Build the MCP server and launch MCP Inspector against its stdio transport.  |
+| `make logs`    | Follow logs from all services. Stop with `Ctrl-C`.                           |
+| `make ps`      | Show the status of all Compose containers, including stopped ones.           |
+| `make clean`   | Stop and remove containers and orphaned Compose resources. Keep SQLite data. |
+| `make destroy` | Stop and remove containers, orphaned resources, and the SQLite volume.       |
 
 Use `make destroy` only when you intentionally want to delete all local task
 data.

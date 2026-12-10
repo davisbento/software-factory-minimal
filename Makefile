@@ -1,4 +1,4 @@
-.PHONY: up down restart build logs ps clean destroy
+.PHONY: up down restart build inspect logs ps clean destroy
 
 up:
 	docker compose up --build -d
@@ -12,6 +12,9 @@ restart:
 
 build:
 	docker compose build
+
+inspect:
+	cd mcp && npm run build && npx --yes @modelcontextprotocol/inspector node dist/index.js
 
 logs:
 	docker compose logs -f
