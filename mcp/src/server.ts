@@ -2,12 +2,13 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
-import { ACTIVE_STATUSES, TaskManager, TaskNotFoundError } from "./task-manager.js";
+import { ACTIVE_STATUSES, TaskManager, TaskNotClaimableError, TaskNotFoundError } from "./task-manager.js";
 
 const createInput = z.object({ title: z.string().min(1), description: z.string().min(1) }).strict();
 const getInput = z.object({ id: z.string().min(1) }).strict();
 const updateInput = z.object({ id: z.string().min(1), title: z.string().min(1), description: z.string().min(1) }).strict();
 const moveInput = z.object({ id: z.string().min(1), status: z.enum(ACTIVE_STATUSES) }).strict();
+const claimInput = z.object({ id: z.string().min(1), workerId: z.string().min(1), leaseSeconds: z.number().int().min(1).max(3600) }).strict();
 const archiveInput = getInput;
 
 const tools = [
@@ -15,18 +16,19 @@ const tools = [
   { name: "get_task", description: "Get a task by ID.", inputSchema: zodToJsonSchema(getInput, { target: "jsonSchema7" }) },
   { name: "list_tasks", description: "List active tasks.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "move_task", description: "Move a task to an active workflow status.", inputSchema: zodToJsonSchema(moveInput, { target: "jsonSchema7" }) },
+  { name: "claim_task", description: "Atomically claim a todo task for a worker.", inputSchema: zodToJsonSchema(claimInput, { target: "jsonSchema7" }) },
   { name: "update_task", description: "Update a task title and description.", inputSchema: zodToJsonSchema(updateInput, { target: "jsonSchema7" }) },
   { name: "archive_task", description: "Archive a task.", inputSchema: zodToJsonSchema(archiveInput, { target: "jsonSchema7" }) },
 ];
 
-type ErrorCode = "VALIDATION_ERROR" | "TASK_NOT_FOUND";
+type ErrorCode = "VALIDATION_ERROR" | "TASK_NOT_FOUND" | "TASK_NOT_CLAIMABLE";
 type ToolResult = { content: [{ type: "text"; text: string }]; isError?: boolean; structuredContent?: unknown };
 
 function errorResult(code: ErrorCode, message: string): ToolResult {
   return {
     isError: true,
     content: [{ type: "text", text: message }],
-    structuredContent: { error: { code, message, isRetriable: false } },
+    structuredContent: { error: { code, message, isRetriable: code === "TASK_NOT_CLAIMABLE" } },
   };
 }
 
@@ -39,6 +41,7 @@ const schemas: Record<string, z.ZodTypeAny | undefined> = {
   get_task: getInput,
   list_tasks: z.object({}).strict(),
   move_task: moveInput,
+  claim_task: claimInput,
   update_task: updateInput,
   archive_task: archiveInput,
 };
@@ -59,12 +62,14 @@ export function executeTool(manager: TaskManager, name: string, rawArguments: un
       case "get_task": return successResult(manager.get(parsed.data.id));
       case "list_tasks": return successResult({ tasks: manager.listActive() });
       case "move_task": return successResult(manager.move(parsed.data.id, parsed.data.status));
+      case "claim_task": return successResult(manager.claim(parsed.data.id, parsed.data.workerId, parsed.data.leaseSeconds));
       case "update_task": return successResult(manager.update(parsed.data.id, parsed.data.title, parsed.data.description));
       case "archive_task": return successResult(manager.archive(parsed.data.id));
     }
     return errorResult("VALIDATION_ERROR", `Unknown tool: ${name}`);
   } catch (error) {
     if (error instanceof TaskNotFoundError) return errorResult("TASK_NOT_FOUND", error.message);
+    if (error instanceof TaskNotClaimableError) return errorResult("TASK_NOT_CLAIMABLE", error.message);
     throw error;
   }
 }

@@ -33,6 +33,45 @@ describe("MCP task tools", () => {
     expect(resultData<{ tasks: Array<{ id: string; status: string }> }>(executeTool(manager, "list_tasks", {})).tasks).toContainEqual(expect.objectContaining({ id: created.id, status }));
   });
 
+  it("claims a todo task for one worker and records its lease", () => {
+    setup();
+    const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Claim me", description: "Run once" }));
+    executeTool(manager, "move_task", { id: created.id, status: "todo" });
+
+    const claimed = resultData<{ id: string; status: string; claimedBy: string; leaseExpiresAt: string }>(
+      executeTool(manager, "claim_task", { id: created.id, workerId: "worker-1", leaseSeconds: 60 }),
+    );
+
+    expect(claimed).toMatchObject({ id: created.id, status: "in progress", claimedBy: "worker-1" });
+    expect(claimed.leaseExpiresAt).toMatch(/T/);
+  });
+
+  it("rejects a second claim for a task already in progress", () => {
+    setup();
+    const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Claim once", description: "Do not duplicate" }));
+    executeTool(manager, "move_task", { id: created.id, status: "todo" });
+    executeTool(manager, "claim_task", { id: created.id, workerId: "worker-1", leaseSeconds: 60 });
+
+    const result = executeTool(manager, "claim_task", { id: created.id, workerId: "worker-2", leaseSeconds: 60 });
+
+    expect(result.isError).toBe(true);
+    expect(resultData<{ error: { code: string; isRetriable: boolean } }>(result).error).toMatchObject({
+      code: "TASK_NOT_CLAIMABLE",
+      isRetriable: true,
+    });
+  });
+
+  it("returns expired claims to todo", () => {
+    setup();
+    const created = manager.create("Recover me", "Return after lease expiry");
+    manager.move(created.id, "todo");
+    manager.claim(created.id, "worker-1", 1, new Date("2026-01-01T00:00:00.000Z"));
+
+    const recovered = manager.recoverExpiredClaims(new Date("2026-01-01T00:00:02.000Z"));
+
+    expect(recovered).toContainEqual({ id: created.id, title: "Recover me", description: "Return after lease expiry", status: "todo" });
+  });
+
   it("criteria 5: updates title and description without changing status", () => {
     setup();
     const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Old", description: "Old details" }));
