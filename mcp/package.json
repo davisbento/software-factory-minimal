@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "start:orchestrator": "node dist/orchestrator-index.js",
     "test": "vitest run"
   },
   "dependencies": {

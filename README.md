@@ -26,6 +26,34 @@ resetting local state:
 make destroy
 ```
 
+## Run the internal orchestrator
+
+The Compose stack includes a single-worker orchestrator. It stays idle until
+`FACTORY_WORKER_COMMAND` is set. The command runs inside an isolated git
+worktree for the claimed task, with these environment variables available:
+
+- `FACTORY_TASK_ID`
+- `FACTORY_TASK_TITLE`
+- `FACTORY_TASK_DESCRIPTION`
+- `FACTORY_WORKSPACE`
+
+For example, run the MCP test suite as the worker command:
+
+```sh
+FACTORY_WORKER_COMMAND='cd mcp && npm test' make restart
+```
+
+Watch live worker output with:
+
+```sh
+docker compose logs -f orchestrator
+```
+
+The web board at <http://localhost:3000> shows the latest run on each task.
+Passing runs move the task to `ready`. Failed runs return the task to `todo`
+and show the failure message on the task card. Expired worker leases appear as
+timed-out runs.
+
 ## Runtime contract
 
 - `web/` is a Node application with `npm ci`, `npm run build`, and `npm start`.

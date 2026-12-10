@@ -16,6 +16,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3001
 WORKDIR /app
+RUN apk add --no-cache git
 
 COPY --from=build /app ./
 
