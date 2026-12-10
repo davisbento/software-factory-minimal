@@ -46,6 +46,16 @@ describe("MCP task tools", () => {
     expect(claimed.leaseExpiresAt).toMatch(/T/);
   });
 
+  it("records model and worker output for the agent observability feed", () => {
+    setup();
+    const created = manager.create("Observe me", "Run with logs");
+    manager.move(created.id, "todo");
+    const claimed = manager.claim(created.id, "worker-1", 60, new Date("2026-01-01T00:00:00.000Z"), "test-model");
+    const runId = claimed.lastRun!.id;
+    executeTool(manager, "append_task_run_log", { runId, stream: "stdout", line: "hello agent" });
+    expect(manager.listAgentRuns()).toContainEqual(expect.objectContaining({ taskId: created.id, taskTitle: "Observe me", workerId: "worker-1", model: "test-model", status: "running", logs: ["[stdout] hello agent"] }));
+  });
+
   it("moves a task to ready when its run passes", () => {
     setup();
     const created = resultData<{ id: string }>(executeTool(manager, "create_task", { title: "Pass me", description: "Finish successfully" }));

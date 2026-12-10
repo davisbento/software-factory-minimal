@@ -7,8 +7,9 @@ const execFileAsync = promisify(execFile);
 
 export type ClaimedTaskClient = {
   listActiveTasks(): Promise<Task[]>;
-  claimTask(id: string, workerId: string, leaseSeconds: number): Promise<Task>;
+  claimTask(id: string, workerId: string, leaseSeconds: number, model?: string): Promise<Task>;
   finishTaskRun(runId: string, status: "passed" | "failed", error?: string): Promise<Task>;
+  appendTaskRunLog(runId: string, stream: "stdout" | "stderr", line: string): Promise<void>;
 };
 
 export type Workspace = {
@@ -21,13 +22,14 @@ export type WorkspaceManager = {
 };
 
 export type Worker = {
-  run(task: Task, workspace: Workspace): Promise<{ passed: boolean; error?: string }>;
+  run(task: Task, workspace: Workspace, onOutput?: (stream: "stdout" | "stderr", chunk: string) => void): Promise<{ passed: boolean; error?: string }>;
 };
 
 export type OrchestratorOptions = {
   workerId: string;
   leaseSeconds: number;
   maxConcurrency?: number;
+  model?: string;
 };
 
 type CommandOptions = {
@@ -35,6 +37,7 @@ type CommandOptions = {
   env: NodeJS.ProcessEnv;
   timeout: number;
   maxBuffer: number;
+  onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
 };
 
 export type CommandRunner = (
@@ -44,7 +47,8 @@ export type CommandRunner = (
 ) => Promise<{ stdout: string; stderr: string }>;
 
 export const defaultCommandRunner: CommandRunner = (file, args, options) => new Promise((resolve, reject) => {
-  const child = execFile(file, args, options, (error, stdout, stderr) => {
+  const { onOutput, ...execOptions } = options;
+  const child = execFile(file, args, execOptions, (error, stdout, stderr) => {
     if (error) {
       Object.assign(error, { stdout, stderr });
       reject(error);
@@ -52,6 +56,8 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) => new 
     }
     resolve({ stdout, stderr });
   });
+  child.stdout?.on("data", (chunk: Buffer | string) => onOutput?.("stdout", chunk.toString()));
+  child.stderr?.on("data", (chunk: Buffer | string) => onOutput?.("stderr", chunk.toString()));
 
   // OpenCode's non-interactive runner waits for stdin to close. execFile()
   // creates a pipe by default, so explicitly send EOF instead of leaving the
@@ -110,7 +116,7 @@ export class Orchestrator {
   private async executeTask(task: Task): Promise<Task | undefined> {
     let claimedTask: Task;
     try {
-      claimedTask = await this.client.claimTask(task.id, this.options.workerId, this.options.leaseSeconds);
+      claimedTask = await this.client.claimTask(task.id, this.options.workerId, this.options.leaseSeconds, this.options.model);
     } catch (error) {
       console.error(`[orchestrator] could not claim task ${task.id}:`, error);
       return undefined;
@@ -123,7 +129,9 @@ export class Orchestrator {
     let result: { passed: boolean; error?: string };
     try {
       workspace = await this.workspaceManager.prepare(claimedTask);
-      result = await this.worker.run(claimedTask, workspace);
+      result = await this.worker.run(claimedTask, workspace, (stream, chunk) => {
+        for (const line of chunk.split(/\r?\n/).filter(Boolean)) void this.client.appendTaskRunLog(runId, stream, line).catch((error) => console.error("[orchestrator] could not persist worker log:", error));
+      });
     } catch (error) {
       result = { passed: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -164,7 +172,7 @@ export class GitWorktreeManager implements WorkspaceManager {
 export class ShellWorker implements Worker {
   constructor(private readonly command: string, private readonly timeoutMs = 30 * 60 * 1000) {}
 
-  async run(task: Task, workspace: Workspace): Promise<{ passed: boolean; error?: string }> {
+  async run(task: Task, workspace: Workspace, onOutput?: (stream: "stdout" | "stderr", chunk: string) => void): Promise<{ passed: boolean; error?: string }> {
     const environment = {
       ...process.env,
       FACTORY_TASK_ID: task.id,
@@ -174,11 +182,12 @@ export class ShellWorker implements Worker {
     };
 
     try {
-      const result = await execFileAsync("/bin/sh", ["-lc", this.command], {
+      const result = await defaultCommandRunner("/bin/sh", ["-lc", this.command], {
         cwd: workspace.path,
         env: environment,
         timeout: this.timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
+        onOutput,
       });
       if (result.stdout) console.log(`[worker:${task.id}] ${result.stdout.trim()}`);
       if (result.stderr) console.error(`[worker:${task.id}] ${result.stderr.trim()}`);
@@ -226,7 +235,7 @@ export class OpenCodeWorker implements Worker {
     this.runCommand = runCommand;
   }
 
-  async run(task: Task, workspace: Workspace): Promise<{ passed: boolean; error?: string }> {
+  async run(task: Task, workspace: Workspace, onOutput?: (stream: "stdout" | "stderr", chunk: string) => void): Promise<{ passed: boolean; error?: string }> {
     const prompt = [
       "You are an autonomous software implementation worker.",
       "Implement the task below in the current repository.",
@@ -261,6 +270,7 @@ export class OpenCodeWorker implements Worker {
         env: environment,
         timeout: this.timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
+        onOutput,
       });
       if (result.stdout) console.log(`[opencode:${task.id}] ${result.stdout.trim()}`);
       if (result.stderr) console.error(`[opencode:${task.id}] ${result.stderr.trim()}`);

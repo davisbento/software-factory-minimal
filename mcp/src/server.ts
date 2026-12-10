@@ -8,7 +8,8 @@ const createInput = z.object({ title: z.string().min(1), description: z.string()
 const getInput = z.object({ id: z.string().min(1) }).strict();
 const updateInput = z.object({ id: z.string().min(1), title: z.string().min(1), description: z.string().min(1) }).strict();
 const moveInput = z.object({ id: z.string().min(1), status: z.enum(ACTIVE_STATUSES) }).strict();
-const claimInput = z.object({ id: z.string().min(1), workerId: z.string().min(1), leaseSeconds: z.number().int().min(1).max(3600) }).strict();
+const claimInput = z.object({ id: z.string().min(1), workerId: z.string().min(1), leaseSeconds: z.number().int().min(1).max(3600), model: z.string().min(1).optional() }).strict();
+const logInput = z.object({ runId: z.string().min(1), stream: z.enum(["stdout", "stderr"]), line: z.string().max(10000) }).strict();
 const finishRunInput = z.object({ runId: z.string().min(1), status: z.enum(["passed", "failed"]), error: z.string().max(10000).optional() }).strict();
 const archiveInput = getInput;
 
@@ -19,6 +20,7 @@ const tools = [
   { name: "move_task", description: "Move a task to an active workflow status.", inputSchema: zodToJsonSchema(moveInput, { target: "jsonSchema7" }) },
   { name: "claim_task", description: "Atomically claim a todo task for a worker.", inputSchema: zodToJsonSchema(claimInput, { target: "jsonSchema7" }) },
   { name: "finish_task_run", description: "Finish a running task attempt and update its task status.", inputSchema: zodToJsonSchema(finishRunInput, { target: "jsonSchema7" }) },
+  { name: "append_task_run_log", description: "Append a worker output line to a task run.", inputSchema: zodToJsonSchema(logInput, { target: "jsonSchema7" }) },
   { name: "update_task", description: "Update a task title and description.", inputSchema: zodToJsonSchema(updateInput, { target: "jsonSchema7" }) },
   { name: "archive_task", description: "Archive a task.", inputSchema: zodToJsonSchema(archiveInput, { target: "jsonSchema7" }) },
 ];
@@ -45,6 +47,7 @@ const schemas: Record<string, z.ZodTypeAny | undefined> = {
   move_task: moveInput,
   claim_task: claimInput,
   finish_task_run: finishRunInput,
+  append_task_run_log: logInput,
   update_task: updateInput,
   archive_task: archiveInput,
 };
@@ -65,8 +68,9 @@ export function executeTool(manager: TaskManager, name: string, rawArguments: un
       case "get_task": return successResult(manager.get(parsed.data.id));
       case "list_tasks": return successResult({ tasks: manager.listActive() });
       case "move_task": return successResult(manager.move(parsed.data.id, parsed.data.status));
-      case "claim_task": return successResult(manager.claim(parsed.data.id, parsed.data.workerId, parsed.data.leaseSeconds));
+      case "claim_task": return successResult(manager.claim(parsed.data.id, parsed.data.workerId, parsed.data.leaseSeconds, new Date(), parsed.data.model));
       case "finish_task_run": return successResult(manager.finishRun(parsed.data.runId, parsed.data.status, parsed.data.error));
+      case "append_task_run_log": manager.appendRunLog(parsed.data.runId, parsed.data.stream, parsed.data.line); return successResult({ ok: true });
       case "update_task": return successResult(manager.update(parsed.data.id, parsed.data.title, parsed.data.description));
       case "archive_task": return successResult(manager.archive(parsed.data.id));
     }

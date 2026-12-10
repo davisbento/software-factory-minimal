@@ -15,6 +15,13 @@ export interface TaskRun {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  model?: string;
+}
+
+export interface AgentRun extends TaskRun {
+  taskId: string;
+  taskTitle: string;
+  logs: string[];
 }
 
 export interface Task {
@@ -41,6 +48,7 @@ type TaskRow = {
   last_run_started_at: string | null;
   last_run_finished_at: string | null;
   last_run_error: string | null;
+  last_run_model: string | null;
 };
 
 function taskFromRow(row: TaskRow): Task {
@@ -55,6 +63,7 @@ function taskFromRow(row: TaskRow): Task {
       startedAt: row.last_run_started_at,
       ...(row.last_run_finished_at === null ? {} : { finishedAt: row.last_run_finished_at }),
       ...(row.last_run_error === null ? {} : { error: row.last_run_error }),
+      ...(row.last_run_model === null ? {} : { model: row.last_run_model }),
     };
   }
   return task;
@@ -119,9 +128,13 @@ export class TaskManager {
         status TEXT NOT NULL CHECK (status IN ('running', 'passed', 'failed', 'timed out')),
         started_at TEXT NOT NULL,
         finished_at TEXT,
-        error TEXT
+        error TEXT,
+        model TEXT
       )
     `);
+    const runColumns = this.db.prepare("PRAGMA table_info(task_runs)").all() as Array<{ name: string }>;
+    if (!runColumns.some((column) => column.name === "model")) this.db.exec("ALTER TABLE task_runs ADD COLUMN model TEXT");
+    this.db.exec("CREATE TABLE IF NOT EXISTS task_run_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, stream TEXT NOT NULL, line TEXT NOT NULL, created_at TEXT NOT NULL)");
   }
 
   create(title: string, description: string): Task {
@@ -138,7 +151,8 @@ export class TaskManager {
         tasks.lease_expires_at, tasks.current_run_id,
         runs.id AS last_run_id, runs.worker_id AS last_run_worker_id,
         runs.status AS last_run_status, runs.started_at AS last_run_started_at,
-        runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       , runs.model AS last_run_model
        FROM tasks
        LEFT JOIN task_runs AS runs ON runs.id = (
          SELECT id FROM task_runs WHERE task_id = tasks.id ORDER BY started_at DESC, rowid DESC LIMIT 1
@@ -155,7 +169,8 @@ export class TaskManager {
         tasks.lease_expires_at, tasks.current_run_id,
         runs.id AS last_run_id, runs.worker_id AS last_run_worker_id,
         runs.status AS last_run_status, runs.started_at AS last_run_started_at,
-        runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       runs.finished_at AS last_run_finished_at, runs.error AS last_run_error
+       , runs.model AS last_run_model
        FROM tasks
        LEFT JOIN task_runs AS runs ON runs.id = (
          SELECT id FROM task_runs WHERE task_id = tasks.id ORDER BY started_at DESC, rowid DESC LIMIT 1
@@ -177,7 +192,7 @@ export class TaskManager {
     return this.get(id);
   }
 
-  claim(id: string, workerId: string, leaseSeconds: number, now = new Date()): Task {
+  claim(id: string, workerId: string, leaseSeconds: number, now = new Date(), model?: string): Task {
     const task = this.get(id);
     this.recoverExpiredClaims(now);
     const leaseExpiresAt = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
@@ -188,8 +203,8 @@ export class TaskManager {
       ).run(workerId, leaseExpiresAt, runId, id);
       if (claimResult.changes === 0) return claimResult;
       this.db.prepare(
-        "INSERT INTO task_runs (id, task_id, worker_id, status, started_at) VALUES (?, ?, ?, 'running', ?)",
-      ).run(runId, id, workerId, now.toISOString());
+        "INSERT INTO task_runs (id, task_id, worker_id, status, started_at, model) VALUES (?, ?, ?, 'running', ?, ?)",
+      ).run(runId, id, workerId, now.toISOString(), model ?? null);
       return claimResult;
     })();
     if (result.changes === 0) throw new TaskNotClaimableError(id, task.status);
@@ -227,6 +242,23 @@ export class TaskManager {
     })();
     if (result.changes === 0) throw new TaskRunStateError(runId, "timed out");
     return this.get(run.task_id);
+  }
+
+  appendRunLog(runId: string, stream: "stdout" | "stderr", line: string, now = new Date()): void {
+    if (!this.db.prepare("SELECT id FROM task_runs WHERE id = ?").get(runId)) throw new TaskRunNotFoundError(runId);
+    this.db.prepare("INSERT INTO task_run_logs (run_id, stream, line, created_at) VALUES (?, ?, ?, ?)").run(runId, stream, line, now.toISOString());
+  }
+
+  listAgentRuns(): AgentRun[] {
+    const rows = this.db.prepare(`SELECT runs.id, runs.task_id, tasks.title AS task_title, runs.worker_id, runs.status,
+      runs.started_at, runs.finished_at, runs.error, runs.model
+      FROM task_runs AS runs JOIN tasks ON tasks.id = runs.task_id
+      ORDER BY runs.started_at DESC, runs.rowid DESC`).all() as Array<{ id: string; task_id: string; task_title: string; worker_id: string; status: RunStatus; started_at: string; finished_at: string | null; error: string | null; model: string | null }>;
+    const logs = this.db.prepare("SELECT run_id, stream, line FROM task_run_logs ORDER BY id DESC LIMIT 200").all() as Array<{ run_id: string; stream: string; line: string }>;
+    const byRun = new Map<string, string[]>();
+    for (const log of logs.reverse()) byRun.set(log.run_id, [...(byRun.get(log.run_id) ?? []), `[${log.stream}] ${log.line}`]);
+    return rows.map((row) => ({ id: row.id, taskId: row.task_id, taskTitle: row.task_title, workerId: row.worker_id, status: row.status, startedAt: row.started_at,
+      ...(row.finished_at ? { finishedAt: row.finished_at } : {}), ...(row.error ? { error: row.error } : {}), ...(row.model ? { model: row.model } : {}), logs: byRun.get(row.id) ?? [] }));
   }
 
   archive(id: string): Task {

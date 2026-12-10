@@ -32,13 +32,17 @@ export class McpTaskClient implements ClaimedTaskClient {
     return responseData<{ tasks: Task[] }>(response).tasks;
   }
 
-  async claimTask(id: string, workerId: string, leaseSeconds: number): Promise<Task> {
-    const response = await this.client.callTool({ name: "claim_task", arguments: { id, workerId, leaseSeconds } });
+  async claimTask(id: string, workerId: string, leaseSeconds: number, model?: string): Promise<Task> {
+    const response = await this.client.callTool({ name: "claim_task", arguments: { id, workerId, leaseSeconds, ...(model ? { model } : {}) } });
     return responseData<Task>(response);
   }
 
   async finishTaskRun(runId: string, status: "passed" | "failed", error?: string): Promise<Task> {
     const response = await this.client.callTool({ name: "finish_task_run", arguments: { runId, status, ...(error ? { error } : {}) } });
     return responseData<Task>(response);
+  }
+
+  async appendTaskRunLog(runId: string, stream: "stdout" | "stderr", line: string): Promise<void> {
+    await this.client.callTool({ name: "append_task_run_log", arguments: { runId, stream, line } });
   }
 }

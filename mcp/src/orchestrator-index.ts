@@ -37,7 +37,7 @@ const orchestrator = worker
       client,
       new GitWorktreeManager(repositoryPath, worktreeRoot, keepWorktrees),
       worker,
-      { workerId, leaseSeconds, maxConcurrency },
+       { workerId, leaseSeconds, maxConcurrency, model: workerMode === "opencode" ? (process.env.OPENCODE_MODEL ?? "openai/gpt-5.6-luna#medium") : undefined },
     )
   : undefined;
 
